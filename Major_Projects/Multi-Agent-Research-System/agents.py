@@ -23,7 +23,7 @@ model_open_router = ChatOpenAI(
 # Gemini Model Setup
 model_gemini = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash",
-    google_api_key=os.getenv("GEMINI_API_KEY"),
+    google_api_key=os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY"),
     temperature=0.3,
 )
 
