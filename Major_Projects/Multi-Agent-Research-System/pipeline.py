@@ -1,35 +1,7 @@
-from collections.abc import Callable
-
 from agents import build_search_agent, build_reader_agent, writer_chain, critic_chain
 
 
-ProgressCallback = Callable[[str, str, str | None], None]
-
-
-def _run_stage(
-    name: str,
-    action: Callable[[], str],
-    progress_callback: ProgressCallback | None,
-) -> str:
-    if progress_callback:
-        progress_callback(name, "running", None)
-
-    try:
-        output = action()
-    except Exception as exc:
-        if progress_callback:
-            progress_callback(name, "failed", str(exc))
-        raise
-
-    if progress_callback:
-        progress_callback(name, "completed", output)
-    return output
-
-
-def run_research_pipeline(
-    topic: str,
-    progress_callback: ProgressCallback | None = None,
-) -> dict:
+def run_research_pipeline(topic: str) -> dict:
 
     state = {}
 
@@ -38,13 +10,12 @@ def run_research_pipeline(
     print("Step 1 - Search Agent is Working....")
     print("="*50)
 
-    state["search_results"] = _run_stage(
-        "search",
-        lambda: build_search_agent().invoke({
-            "messages": [("user", f"Find recent, reliable and detailed information about: {topic}")]
-        })["messages"][-1].content,
-        progress_callback,
-    )
+    search_agent = build_search_agent()
+    search_result = search_agent.invoke({
+        "messages": [("user", f"Find recent, reliable and detailed information about: {topic}")]
+    })
+
+    state["search_results"] = search_result['messages'][-1].content
     print("\n\nSearch result: \n", state['search_results'])
 
     # Step 2 - reader agent working
@@ -52,18 +23,17 @@ def run_research_pipeline(
     print("Step 2 - Reader Agent is Scraping top responses....")
     print("="*50)
 
-    state['scraped_content'] = _run_stage(
-        "reader",
-        lambda: build_reader_agent().invoke({
-            'messages': [(
-                'user',
-                f"Based on the following search result about '{topic}', "
-                f"pick the most relevant URL and scrape it for deeper content.\n\n"
-                f"Search Results: \n{state['search_results'][:800]}"
-            )]
-        })["messages"][-1].content,
-        progress_callback,
-    )
+    reader_agent = build_reader_agent()
+    reader_result = reader_agent.invoke({
+        'messages': [(
+            'user', 
+            f"Based on the following search result about '{topic}', "
+            f"pick the most relevant URL and scrape it for deeper content.\n\n"
+            f"Search Results: \n{state['search_results'][:800]}"
+        )]
+    })
+
+    state['scraped_content'] = reader_result['messages'][-1].content
     print("\n\n Scraped content: \n", state['scraped_content'])
 
 
@@ -77,30 +47,22 @@ def run_research_pipeline(
         f"DETAILED_SCRAPED_CONTENT: \n{state['scraped_content']}"
     )
 
-    state['report'] = _run_stage(
-        "writer",
-        lambda: writer_chain.invoke({
-            "topic": topic,
-            "research": research_combined
-        }),
-        progress_callback,
-    )
+    state['report'] = writer_chain.invoke({
+        "topic": topic,
+        "research": research_combined
+    })
 
     print('\n\nFinal Report: \n', state['report'])
 
 
-    # Step 4 - Critic Report
+    # Step 4 - Critic Report 
     print("\n"+"="*50)
     print("Step 4 - Critic is reviewing the report....")
     print("="*50)
 
-    state['feedback'] = _run_stage(
-        "critic",
-        lambda: critic_chain.invoke({
-            "report": state['report']
-        }),
-        progress_callback,
-    )
+    state['feedback'] = critic_chain.invoke({
+        "report": state['report']
+    })
 
     print("\n\n Critic Report: \n", state['feedback'])
 
